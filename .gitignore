@@ -5,7 +5,7 @@ build/
 .env
 .env*.local
 *.log
-storage/
+/storage/
 prisma/*.db
 .DS_Store
 coverage/
