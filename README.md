@@ -305,15 +305,3 @@ Full steps are in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 - The seeded demo orders have no proofs or generated files attached.
 
 ---
-
-## Further documentation
-
-| Doc | Contents |
-|---|---|
-| [`docs/PRD_IMPLEMENTATION_PLAN.md`](docs/PRD_IMPLEMENTATION_PLAN.md) | Architecture and build phases |
-| [`docs/PRD_REQUIREMENT_TRACEABILITY.md`](docs/PRD_REQUIREMENT_TRACEABILITY.md) | Requirement → code → status |
-| [`docs/PRD_DECISIONS_AND_ASSUMPTIONS.md`](docs/PRD_DECISIONS_AND_ASSUMPTIONS.md) | Every ambiguity and the decision taken |
-| [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md) | Data model |
-| [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md) | The seven end-to-end workflows |
-| [`docs/TESTING.md`](docs/TESTING.md) | What is tested, and how |
-| [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Vercel, Supabase, Railway, Stripe, storage |
