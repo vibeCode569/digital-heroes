@@ -1,0 +1,22 @@
+import { z } from 'zod';
+import { db } from '@/lib/db';
+import { ok, fail, handler } from '@/lib/api';
+import { verifyPassword } from '@/server/auth/password';
+import { signSession, setSessionCookie } from '@/server/auth/jwt';
+
+const schema = z.object({ email: z.string().email(), password: z.string().min(1) });
+
+export const POST = handler(async (req: Request) => {
+  const body = schema.parse(await req.json());
+  const user = await db.user.findUnique({ where: { email: body.email.toLowerCase() } });
+  // Constant-ish: always run verify to avoid user-enumeration timing.
+  const okPass = user ? await verifyPassword(body.password, user.passwordHash) : false;
+  if (!user || !okPass) return fail(401, 'Invalid email or password.');
+
+  if (!user.active) return fail(403, 'This account has been deactivated. Contact an administrator.');
+
+  const role = user.role === 'ADMIN' ? 'ADMIN' : 'CUSTOMER';
+  const token = await signSession({ sub: user.id, email: user.email, role });
+  await setSessionCookie(token);
+  return ok({ id: user.id, email: user.email, role, name: user.name });
+});

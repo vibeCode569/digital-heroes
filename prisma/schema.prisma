@@ -1,0 +1,435 @@
+// Digital Heroes — data model (PRD §3, §4 and throughout).
+// Dialect: PostgreSQL (Supabase-compatible). The DATABASE_URL is the only thing
+// that differs between a self-hosted Postgres and Supabase.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────── Users & roles ──────────────────────────────
+
+enum Role {
+  VISITOR // unauthenticated conceptual role; never persisted as a user row
+  CUSTOMER
+  ADMIN
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(CUSTOMER)
+  name         String?
+  phone        String?
+  company      String?
+  // Soft-deactivate flag (admin user management, PRD §11). Inactive users cannot
+  // sign in and existing sessions are rejected by requireUser().
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  orders   Order[]
+  designs  Design[]
+  proofsApproved ProofEvent[] @relation("ApprovedBy")
+
+  @@index([role])
+}
+
+// ───────────────────────────── Catalogue (§04) ──────────────────────────────
+// Divisions → Products → Templates. Configuration is parameter-driven, so a
+// single product models many variants (no SKU-per-size).
+
+model Division {
+  id          String    @id @default(cuid())
+  slug        String    @unique
+  name        String
+  tagline     String?
+  description String?
+  sortOrder   Int       @default(0)
+  // Production defaults for this division (DEMO values — see A2).
+  defaultDpi  Int       @default(300)
+  bleedMm     Float     @default(3)
+  active      Boolean   @default(true)
+  products    Product[]
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  divisionId  String
+  division    Division @relation(fields: [divisionId], references: [id], onDelete: Cascade)
+  slug        String   @unique
+  name        String
+  summary     String?
+  description String?
+  active      Boolean  @default(true)
+
+  // Pricing inputs (data-driven — see A1). All amounts in minor units (pence).
+  basePrice      Int     @default(0)   // flat per-unit base
+  areaPricePerCm2 Float  @default(0)   // large-format per-cm² rate (pence)
+  setupFee       Int     @default(0)   // one-off per order
+  minQuantity    Int     @default(1)
+  maxQuantity    Int     @default(100000)
+
+  options     ProductOption[]
+  volumeTiers VolumeTier[]
+  templates   Template[]
+  orderItems  OrderItem[]
+
+  @@index([divisionId])
+}
+
+// A configurable dimension of a product: size, material, orientation, etc.
+// kind drives UI + pricing math.
+enum OptionKind {
+  SIZE        // may carry width/height in mm → area pricing
+  MATERIAL
+  ORIENTATION
+  FINISH
+  OTHER
+}
+
+model ProductOption {
+  id        String        @id @default(cuid())
+  productId String
+  product   Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  kind      OptionKind
+  label     String        // e.g. "Size", "Material"
+  required  Boolean       @default(true)
+  sortOrder Int           @default(0)
+  values    OptionValue[]
+
+  @@index([productId])
+}
+
+model OptionValue {
+  id         String        @id @default(cuid())
+  optionId   String
+  option     ProductOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  label      String        // e.g. "A6 (105×148mm)", "Vinyl"
+  // Price effect: a flat surcharge and/or a multiplier applied to the line.
+  surcharge  Int           @default(0)     // pence, added per unit
+  multiplier Float         @default(1)      // multiplies per-unit subtotal
+  // For SIZE values: physical dimensions drive area pricing + print area.
+  widthMm    Float?
+  heightMm   Float?
+  sortOrder  Int           @default(0)
+
+  @@index([optionId])
+}
+
+// Volume discount tiers (§05). From minQty, apply percentOff. DEMO values.
+model VolumeTier {
+  id         String  @id @default(cuid())
+  productId  String
+  product    Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  minQty     Int
+  percentOff Float   // 0..1, e.g. 0.10 = 10% off
+
+  @@unique([productId, minQty])
+  @@index([productId])
+}
+
+// ──────────────────────────── Designer / templates (§06) ────────────────────
+
+model Template {
+  id         String   @id @default(cuid())
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  slug       String   @unique
+  name       String
+  // Print area + canvas definition as JSON (mm). See A2/A4.
+  // { widthMm, heightMm, printArea:{x,y,w,h}, dpi, bleedMm,
+  //   placeholders:[{key,label,x,y,w,h,fontMin,fontMax,align}] }
+  spec       Json
+  designs    Design[]
+
+  @@index([productId])
+}
+
+// ─────────────────────────────── Orders (§05/08/09) ─────────────────────────
+
+enum OrderStatus {
+  QUOTE
+  ORDER
+  ARTWORK
+  PROOF
+  PRODUCTION
+  COMPLETED
+  CANCELLED
+}
+
+model Order {
+  id         String      @id @default(cuid())
+  humanId    String      @unique            // e.g. DH-2026-000123 (used in filenames)
+  userId     String
+  user       User        @relation(fields: [userId], references: [id])
+  status     OrderStatus @default(QUOTE)
+
+  // Pricing snapshot at placement time — immutable (§3 data integrity).
+  currency     String  @default("GBP")
+  subtotal     Int     @default(0) // pence, ex-VAT
+  discount     Int     @default(0) // pence
+  vat          Int     @default(0) // pence
+  total        Int     @default(0) // pence, inc-VAT
+  pricingBreakdown Json?           // full breakdown for audit
+
+  items      OrderItem[]
+  payment    Payment?
+  proofs     Proof[]
+  productionJob ProductionJob?
+  invoice    Invoice?
+  statusHistory OrderStatusEvent[]
+  notifications Notification[]
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id         String  @id @default(cuid())
+  orderId    String
+  order      Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product @relation(fields: [productId], references: [id])
+  // Full configuration snapshot (selected option values, qty, size mm).
+  config     Json
+  quantity   Int
+  unitPrice  Int     // pence, ex-VAT, at placement
+  lineTotal  Int     // pence, ex-VAT, at placement
+  designId   String?
+  design     Design? @relation(fields: [designId], references: [id])
+
+  @@index([orderId])
+}
+
+model OrderStatusEvent {
+  id        String      @id @default(cuid())
+  orderId   String
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  from      OrderStatus?
+  to        OrderStatus
+  note      String?
+  actorId   String?
+  createdAt DateTime    @default(now())
+
+  @@index([orderId])
+}
+
+// ─────────────────────────────── Designs (§06/09) ───────────────────────────
+
+enum DesignSource {
+  EDITOR
+  UPLOAD
+}
+
+model Design {
+  id         String       @id @default(cuid())
+  userId     String
+  user       User         @relation(fields: [userId], references: [id])
+  templateId String?
+  template   Template?    @relation(fields: [templateId], references: [id])
+  name       String
+  source     DesignSource @default(EDITOR)
+  // Editor designs: full element tree as JSON (text/logo elements + transforms).
+  // Upload designs: reference to the stored asset.
+  doc        Json?
+  assetId    String?
+  asset      Asset?       @relation(fields: [assetId], references: [id])
+  // Snapshot of product config this design was made against (reorder safety).
+  config     Json?
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  orderItems OrderItem[]
+  proofs     Proof[]
+
+  @@index([userId])
+}
+
+model Asset {
+  id          String   @id @default(cuid())
+  kind        String   // "upload" | "logo" | "proof" | "print"
+  filename    String
+  storageKey  String   // path/key in the storage driver
+  mimeType    String
+  byteSize    Int
+  checksum    String?
+  // For uploads needing manual review (.ai — see A3).
+  requiresManualCheck Boolean @default(false)
+  meta        Json?
+  createdAt   DateTime @default(now())
+
+  designs     Design[]
+  printFiles  PrintFile[]
+}
+
+// ─────────────────────────── Proofs & versioning (§08) ──────────────────────
+
+enum ProofStatus {
+  PENDING_REVIEW
+  REVISION_REQUESTED
+  APPROVED
+  REJECTED
+  SUPERSEDED
+}
+
+model Proof {
+  id        String      @id @default(cuid())
+  orderId   String
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  designId  String
+  design    Design      @relation(fields: [designId], references: [id])
+  version   Int         // 1,2,3…
+  status    ProofStatus @default(PENDING_REVIEW)
+  // Rendered proof preview asset (what the customer sees).
+  previewKey String?
+  // Immutable snapshot of the approved design doc + config (integrity).
+  snapshot  Json
+  isCurrent Boolean     @default(true)
+  createdAt DateTime    @default(now())
+
+  events    ProofEvent[]
+
+  @@unique([orderId, version])
+  @@index([orderId])
+}
+
+enum ProofEventType {
+  CREATED
+  APPROVED
+  REVISION_REQUESTED
+  REJECTED
+}
+
+model ProofEvent {
+  id          String         @id @default(cuid())
+  proofId     String
+  proof       Proof          @relation(fields: [proofId], references: [id], onDelete: Cascade)
+  type        ProofEventType
+  comment     String?
+  actorId     String?
+  actor       User?          @relation("ApprovedBy", fields: [actorId], references: [id])
+  createdAt   DateTime       @default(now())
+
+  @@index([proofId])
+}
+
+// ─────────────────────────── Production engine (§07/11) ─────────────────────
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  READY
+  FAILED
+}
+
+model ProductionJob {
+  id         String    @id @default(cuid())
+  orderId    String    @unique
+  order      Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status     JobStatus @default(QUEUED)
+  // Which approved proof version this job was generated from (integrity).
+  proofVersion Int?
+  idempotencyKey String? @unique  // prevents duplicate generation (§07)
+  error      String?
+  startedAt  DateTime?
+  finishedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  printFiles PrintFile[]
+  csvJob     CsvJob?
+
+  @@index([status])
+}
+
+model PrintFile {
+  id         String        @id @default(cuid())
+  jobId      String
+  job        ProductionJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  assetId    String
+  asset      Asset         @relation(fields: [assetId], references: [id])
+  label      String        // the <Output> token in the naming convention
+  format     String        // "pdf" | "png"
+  rowKey     String?       // for CSV per-row outputs
+  createdAt  DateTime      @default(now())
+
+  @@index([jobId])
+}
+
+model CsvJob {
+  id          String        @id @default(cuid())
+  jobId       String        @unique
+  job         ProductionJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  sourceKey   String        // stored CSV
+  totalRows   Int
+  validRows   Int
+  invalidRows Int
+  report      Json          // per-row validation report
+  createdAt   DateTime      @default(now())
+}
+
+// ─────────────────────────────── Payments (§05/08) ──────────────────────────
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+model Payment {
+  id         String        @id @default(cuid())
+  orderId    String        @unique
+  order      Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  provider   String        @default("stripe") // or "mock"
+  intentId   String?       @unique            // provider transaction id
+  status     PaymentStatus @default(PENDING)
+  amount     Int           // pence, inc-VAT
+  currency   String        @default("GBP")
+  // No raw card data is ever stored. Only provider refs + brand/last4 if given.
+  cardBrand  String?
+  cardLast4  String?
+  rawEvent   Json?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+}
+
+// ──────────────────────────── Invoices / accounting (§05/14) ────────────────
+
+model Invoice {
+  id         String   @id @default(cuid())
+  orderId    String   @unique
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  number     String   @unique
+  // Xero-ready shape persisted for export (A10, §14).
+  xero       Json
+  createdAt  DateTime @default(now())
+}
+
+// ─────────────────────────────── Notifications (§J) ─────────────────────────
+
+model Notification {
+  id         String   @id @default(cuid())
+  orderId    String?
+  order      Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  toEmail    String
+  type       String   // "order.update" | "proof.status" | "order.completed"
+  subject    String
+  body       String
+  // Idempotency: one notification per (order,type,dedupeKey).
+  dedupeKey  String   @unique
+  sentAt     DateTime?
+  error      String?
+  createdAt  DateTime @default(now())
+
+  @@index([orderId])
+}
