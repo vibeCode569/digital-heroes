@@ -30,14 +30,59 @@ model User {
   // Soft-deactivate flag (admin user management, PRD §11). Inactive users cannot
   // sign in and existing sessions are rejected by requireUser().
   active       Boolean  @default(true)
+  emailVerified Boolean @default(false)
+  // Customer tier; an ended subscription period counts as PUBLIC (see tiers/benefits.ts).
+  tier         CustomerTier @default(PUBLIC)
+  subscription Subscription?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   orders   Order[]
   designs  Design[]
   proofsApproved ProofEvent[] @relation("ApprovedBy")
+  authTokens AuthToken[]
 
   @@index([role])
+}
+
+enum CustomerTier {
+  PUBLIC
+  SUBSCRIBED
+}
+
+// Paid tier on top of per-order pricing. Never required to order.
+model Subscription {
+  id               String    @id @default(cuid())
+  userId           String    @unique
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status           String // "pending" | "active" | "cancelled" | "past_due"
+  provider         String? // "razorpay" | "stripe" | "manual"
+  providerRef      String? // payment/subscription id at the provider
+  startedAt        DateTime  @default(now())
+  currentPeriodEnd DateTime?
+  cancelledAt      DateTime?
+
+  @@index([providerRef])
+}
+
+// Emailed single-use links. Only the SHA-256 hash of a token is stored.
+// (Magic-link login, if ever wanted, would add a MAGIC_LINK type here.)
+enum AuthTokenType {
+  VERIFY_EMAIL
+  PASSWORD_RESET
+}
+
+model AuthToken {
+  id        String        @id @default(cuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      AuthTokenType
+  tokenHash String        @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime      @default(now())
+
+  @@index([userId])
 }
 
 // ───────────────────────────── Catalogue (§04) ──────────────────────────────
@@ -203,7 +248,8 @@ model OrderItem {
   config     Json
   quantity   Int
   unitPrice  Int     // pence, ex-VAT, at placement
-  lineTotal  Int     // pence, ex-VAT, at placement
+  grossExVat Int     // pence, ex-VAT, quantity × unitPrice (no discount, no setup fee)
+  lineTotal  Int     // pence, ex-VAT, net of discount, incl. setup fee
   designId   String?
   design     Design? @relation(fields: [designId], references: [id])
 

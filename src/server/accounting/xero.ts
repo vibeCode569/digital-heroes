@@ -37,32 +37,30 @@ interface OrderForExport {
   createdAt: Date;
   customerName: string;
   customerEmail: string;
-  lines: { description: string; quantity: number; unitPrice: number; lineTotal: number }[];
+  lines: { description: string; quantity: number; unitPrice: number; grossExVat: number }[];
 }
 
 const toMajor = (pence: number) => Math.round(pence) / 100;
 
-export function toXeroInvoice(order: OrderForExport, invoiceNumber: string): XeroInvoice {
-  const lineItems: XeroLineItem[] = order.lines.map((l) => ({
-    Description: l.description,
-    Quantity: l.quantity,
-    UnitAmount: toMajor(l.unitPrice),
-    LineAmount: toMajor(l.lineTotal),
-    TaxType: 'OUTPUT2', // Xero UK 20% VAT on income (DEMO — confirm, A1/A6)
-    AccountCode: '200', // Sales (DEMO — confirm chart of accounts)
-  }));
+const salesLine = (description: string, quantity: number, unitPence: number, linePence: number): XeroLineItem => ({
+  Description: description,
+  Quantity: quantity,
+  UnitAmount: toMajor(unitPence),
+  LineAmount: toMajor(linePence),
+  TaxType: 'OUTPUT2', // Xero UK 20% VAT on income (DEMO — confirm, A1/A6)
+  AccountCode: '200', // Sales (DEMO — confirm chart of accounts)
+});
 
-  // Represent discount as a negative line so SubTotal reconciles.
-  if (order.discount > 0) {
-    lineItems.push({
-      Description: 'Volume discount',
-      Quantity: 1,
-      UnitAmount: -toMajor(order.discount),
-      LineAmount: -toMajor(order.discount),
-      TaxType: 'OUTPUT2',
-      AccountCode: '200',
-    });
-  }
+export function toXeroInvoice(order: OrderForExport, invoiceNumber: string): XeroInvoice {
+  // Item lines are gross; setup fees and the discount are their own lines, so
+  // the lines sum to SubTotal. Never use the net OrderItem.lineTotal here.
+  const lineItems = order.lines.map((l) => salesLine(l.description, l.quantity, l.unitPrice, l.grossExVat));
+
+  // order.subtotal is every gross line plus the one-off setup fees.
+  const setupFees = order.subtotal - order.lines.reduce((sum, l) => sum + l.grossExVat, 0);
+  if (setupFees > 0) lineItems.push(salesLine('Setup fee', 1, setupFees, setupFees));
+
+  if (order.discount > 0) lineItems.push(salesLine('Discount', 1, -order.discount, -order.discount));
 
   const subTotal = toMajor(order.subtotal - order.discount);
 

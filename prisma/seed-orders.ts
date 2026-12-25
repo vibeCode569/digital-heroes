@@ -76,7 +76,7 @@ async function main() {
             create: [{
               productId: p.id,
               config: { selection, selectedValues: r.selectedValues, quantity, areaCm2: r.areaCm2 ?? null },
-              quantity, unitPrice: r.unitPrice, lineTotal: r.netExVat,
+              quantity, unitPrice: r.unitPrice, grossExVat: r.unitPrice * quantity, lineTotal: r.netExVat,
             }],
           },
           statusHistory: {

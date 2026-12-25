@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { ok, fail, handler } from '@/lib/api';
-import { requireUser } from '@/server/auth/guard';
+import { requireVerifiedUser } from '@/server/auth/guard';
 import { db } from '@/lib/db';
+import { benefitsFor } from '@/server/tiers/benefits';
 import { priceCart, createOrder, type CartLineInput } from '@/server/orders/service';
 import { loadPricingProduct } from '@/server/pricing/resolve';
 
@@ -12,7 +13,7 @@ import { loadPricingProduct } from '@/server/pricing/resolve';
 const schema = z.object({ orderId: z.string().min(1) });
 
 export const POST = handler(async (req: Request) => {
-  const session = await requireUser();
+  const session = await requireVerifiedUser();
   const body = schema.parse(await req.json());
 
   const prev = await db.order.findUnique({
@@ -50,7 +51,7 @@ export const POST = handler(async (req: Request) => {
 
   let cart;
   try {
-    cart = await priceCart(lines);
+    cart = await priceCart(lines, benefitsFor(session.tier).priceDiscountPercent);
   } catch (e) {
     return fail(422, e instanceof Error ? e.message : 'Could not price reorder.', { problems });
   }

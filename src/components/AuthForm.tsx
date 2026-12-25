@@ -46,6 +46,11 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
         <span className="label">Password</span>
         <input type="password" required minLength={8} className="field mt-1" value={password} onChange={(e) => setPassword(e.target.value)} />
       </label>
+      {mode === 'login' && (
+        <p className="mt-2 text-right text-sm">
+          <Link href="/forgot" className="text-accent hover:underline">Forgot password?</Link>
+        </p>
+      )}
       <button disabled={busy} className="btn-accent mt-6 w-full">{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}</button>
       <p className="mt-4 text-center text-sm text-muted">
         {mode === 'login' ? (

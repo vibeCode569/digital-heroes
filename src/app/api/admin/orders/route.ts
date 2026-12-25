@@ -1,6 +1,7 @@
 import { ok, handler } from '@/lib/api';
 import { requireAdmin } from '@/server/auth/guard';
 import { db } from '@/lib/db';
+import { benefitsFor, effectiveTier } from '@/server/tiers/benefits';
 import type { Prisma } from '@prisma/client';
 
 // Searchable job database with filters (PRD §11).
@@ -23,12 +24,21 @@ export const GET = handler(async (req: Request) => {
     where,
     orderBy: { createdAt: 'desc' },
     include: {
-      user: { select: { email: true, name: true } },
+      user: { select: { email: true, name: true, tier: true, subscription: { select: { currentPeriodEnd: true } } } },
       items: { include: { product: { select: { name: true } } } },
       payment: { select: { status: true } },
       proofs: { where: { isCurrent: true }, select: { version: true, status: true } },
       productionJob: { select: { status: true } },
     },
   });
-  return ok(orders);
+  // Priority customers' open jobs go to the top; date order is kept otherwise.
+  const flagged = orders.map((o: any) => ({
+    ...o,
+    priority:
+      o.status !== 'COMPLETED' &&
+      o.status !== 'CANCELLED' &&
+      benefitsFor(effectiveTier(o.user)).priorityProduction,
+  }));
+  flagged.sort((a: any, b: any) => Number(b.priority) - Number(a.priority));
+  return ok(flagged);
 });

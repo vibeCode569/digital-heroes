@@ -25,6 +25,7 @@ export interface PricedLine {
   config: Prisma.JsonValue;
   quantity: number;
   unitPrice: number;
+  grossExVat: number;
   lineTotal: number;
   designId?: string;
 }
@@ -40,7 +41,7 @@ export interface PricedCart {
 }
 
 /** Price a whole cart server-side. Throws on any invalid line. */
-export async function priceCart(lines: CartLineInput[]): Promise<PricedCart> {
+export async function priceCart(lines: CartLineInput[], tierDiscountPercent = 0): Promise<PricedCart> {
   if (lines.length === 0) throw new Error('Cart is empty.');
   const vr = vatRate();
   const priced: PricedLine[] = [];
@@ -53,7 +54,7 @@ export async function priceCart(lines: CartLineInput[]): Promise<PricedCart> {
   for (const line of lines) {
     const product = await loadPricingProduct(line.productId);
     if (!product) throw new Error(`Product ${line.productId} not available.`);
-    const r = computePrice({ product, selection: line.selection, quantity: line.quantity, vatRate: vr });
+    const r = computePrice({ product, selection: line.selection, quantity: line.quantity, vatRate: vr, tierDiscountPercent });
     if (!r.ok) throw new Error(`${product.name}: ${r.message}`);
 
     priced.push({
@@ -67,6 +68,7 @@ export async function priceCart(lines: CartLineInput[]): Promise<PricedCart> {
       } as Prisma.JsonValue,
       quantity: line.quantity,
       unitPrice: r.unitPrice,
+      grossExVat: r.unitPrice * line.quantity, // before discount, excl. setup fee
       lineTotal: r.netExVat, // ex-VAT net of discount for this line
       designId: line.designId,
     });
@@ -118,6 +120,7 @@ export async function createOrder(userId: string, cart: PricedCart): Promise<str
             config: l.config,
             quantity: l.quantity,
             unitPrice: l.unitPrice,
+            grossExVat: l.grossExVat,
             lineTotal: l.lineTotal,
             designId: l.designId,
           })),

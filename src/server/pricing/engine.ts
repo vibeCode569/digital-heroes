@@ -26,7 +26,7 @@ function roundPence(n: number): number {
 }
 
 export function computePrice(input: PricingInput): PricingOutcome {
-  const { product, selection, quantity, vatRate } = input;
+  const { product, selection, quantity, vatRate, tierDiscountPercent = 0 } = input;
 
   // ---- Validate quantity ----
   if (!Number.isInteger(quantity) || quantity <= 0) {
@@ -42,6 +42,10 @@ export function computePrice(input: PricingInput): PricingOutcome {
   }
   if (vatRate < 0 || vatRate > 1) {
     return { ok: false, code: 'INVALID_INPUT', message: 'VAT rate out of range.', field: 'vatRate' };
+  }
+
+  if (tierDiscountPercent < 0 || tierDiscountPercent > 1) {
+    return { ok: false, code: 'INVALID_INPUT', message: 'Discount out of range.' };
   }
 
   // ---- Resolve selected option values ----
@@ -134,15 +138,25 @@ export function computePrice(input: PricingInput): PricingOutcome {
     .sort((a, b) => b.minQty - a.minQty)[0];
   const discountPercent = applicableTier ? applicableTier.percentOff : 0;
   // Discount applies to the per-unit line only, not the one-off setup fee.
-  const discount = roundPence(lineSubtotal * discountPercent);
-  if (discount > 0) {
+  const volumeDiscount = roundPence(lineSubtotal * discountPercent);
+  if (volumeDiscount > 0) {
     breakdown.push({
       label: `Volume discount (${Math.round(discountPercent * 100)}%)`,
-      amount: -discount,
+      amount: -volumeDiscount,
       note: `from ${applicableTier!.minQty}+ units`,
     });
   }
 
+  // ---- Subscriber discount: after volume discount, before VAT ----
+  const tierDiscount = roundPence((subtotal - volumeDiscount) * tierDiscountPercent);
+  if (tierDiscount > 0) {
+    breakdown.push({
+      label: `Subscriber discount (${Math.round(tierDiscountPercent * 100)}%)`,
+      amount: -tierDiscount,
+    });
+  }
+
+  const discount = volumeDiscount + tierDiscount;
   const netExVat = subtotal - discount;
 
   // ---- VAT (inclusive total shown; §05) ----
@@ -158,6 +172,7 @@ export function computePrice(input: PricingInput): PricingOutcome {
     subtotal,
     discount,
     discountPercent,
+    tierDiscount,
     netExVat,
     vat,
     total,

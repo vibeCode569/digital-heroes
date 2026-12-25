@@ -4,6 +4,13 @@ import { getSession } from '@/server/auth/jwt';
 import { db } from '@/lib/db';
 import { money } from '@/lib/format';
 import { ReorderButton } from '@/components/ReorderButton';
+import { ResendVerification } from '@/components/ResendVerification';
+import { mailConfigured } from '@/server/notify';
+import { SubscribeButton } from '@/components/SubscribeButton';
+import { CancelSubscriptionButton } from '@/components/CancelSubscriptionButton';
+import { DeleteDesignButton } from '@/components/DeleteDesignButton';
+import { BENEFITS, effectiveTier } from '@/server/tiers/benefits';
+import { gateway } from '@/server/payments/gateway';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +29,11 @@ export default async function DashboardPage() {
   if (!session) redirect('/login');
   if (session.role === 'ADMIN') redirect('/admin');
 
-  const [orders, designs] = await Promise.all([
+  const [account, orders, designs] = await Promise.all([
+    db.user.findUnique({
+      where: { id: session.sub },
+      select: { emailVerified: true, tier: true, subscription: true },
+    }),
     db.order.findMany({
       where: { userId: session.sub },
       orderBy: { createdAt: 'desc' },
@@ -35,14 +46,54 @@ export default async function DashboardPage() {
     db.design.findMany({
       where: { userId: session.sub },
       orderBy: { updatedAt: 'desc' },
-      include: { template: { select: { name: true } } },
+      include: { template: { select: { name: true } }, _count: { select: { orderItems: true, proofs: true } } },
     }),
   ]);
+
+  const tier = account ? effectiveTier(account) : 'PUBLIC';
+  const subscription = account?.subscription;
+  const until = subscription?.currentPeriodEnd?.toLocaleDateString('en-GB');
+  let needsScript = false;
+  try {
+    needsScript = gateway().name === 'razorpay';
+  } catch {
+    // Reported when they press the button.
+  }
+  const drafts = designs.filter((d) => d._count.orderItems === 0 && d._count.proofs === 0).length;
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-10">
       <h1 className="text-3xl font-bold">Your dashboard</h1>
       <p className="mt-1 text-muted">Signed in as {session.email}</p>
+
+      <div className="card mt-4 flex flex-wrap items-center justify-between gap-3 p-4">
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span className="pill border-accent text-accent">{tier === 'SUBSCRIBED' ? 'Subscribed' : 'Public'}</span>
+          {tier === 'SUBSCRIBED' ? (
+            <span className="text-muted">
+              {subscription?.status === 'cancelled'
+                ? `Cancelled. Benefits end on ${until}.`
+                : until ? `Active until ${until}. It does not renew automatically.` : 'Active.'}
+            </span>
+          ) : (
+            <span className="text-muted">
+              Subscribers get {Math.round(BENEFITS.SUBSCRIBED.priceDiscountPercent * 100)}% off and priority production.
+            </span>
+          )}
+        </div>
+        {tier === 'PUBLIC' && <Link href="/pricing" className="btn-accent">See plans</Link>}
+        {tier === 'SUBSCRIBED' && subscription?.status === 'cancelled' && (
+          <SubscribeButton label="Resume subscription" needsScript={needsScript} />
+        )}
+        {tier === 'SUBSCRIBED' && subscription?.status === 'active' && <CancelSubscriptionButton />}
+      </div>
+
+      {mailConfigured() && account && !account.emailVerified && (
+        <div className="mt-4 rounded-lg bg-amber-50 p-4 text-sm text-amber-800">
+          <p className="mb-2">Your email is unverified. Verify it to place orders.</p>
+          <ResendVerification />
+        </div>
+      )}
 
       {/* Orders / history + status */}
       <section className="mt-8">
@@ -77,6 +128,9 @@ export default async function DashboardPage() {
       {/* Saved design library */}
       <section className="mt-10">
         <h2 className="text-xl font-semibold">Saved designs</h2>
+        <p className="mt-1 text-sm text-muted">
+          {drafts} of {BENEFITS[tier].maxSavedDesigns} draft slots used. Designs on orders or proofs don&apos;t count.
+        </p>
         {designs.length === 0 ? (
           <p className="mt-3 text-sm text-muted">No saved designs yet. Open a product&apos;s designer to create one.</p>
         ) : (
@@ -90,6 +144,7 @@ export default async function DashboardPage() {
                     ? Object.entries(d.config as Record<string, unknown>).slice(0, 2).map(([k, v]) => `${k}: ${String(v)}`).join(' · ')
                     : 'Saved configuration'}
                 </p>
+                {d._count.orderItems === 0 && d._count.proofs === 0 && <DeleteDesignButton designId={d.id} name={d.name} />}
               </div>
             ))}
           </div>

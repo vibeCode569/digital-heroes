@@ -4,6 +4,8 @@ import { getSession } from '@/server/auth/jwt';
 import { db } from '@/lib/db';
 import { money } from '@/lib/format';
 import { ProofPanel } from '@/components/ProofPanel';
+import { benefitsFor } from '@/server/tiers/benefits';
+import { currentTier } from '@/server/tiers/service';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +26,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   });
   // Ownership check — customer can only see their own order (never production files).
   if (!order || (session.role !== 'ADMIN' && order.userId !== session.sub)) notFound();
+
+  const revisionsIncluded = benefitsFor(await currentTier(order.userId)).freeProofRevisions;
+  const revisionsUsed = order.proofs
+    .flatMap((p: any) => p.events)
+    .filter((e: any) => e.type === 'REVISION_REQUESTED').length;
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-10">
@@ -51,6 +58,10 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           {/* Proofs + approval (PRD §08) */}
           <section className="card p-5">
             <h2 className="label mb-3">Proofs &amp; approval</h2>
+            {/* TODO: enforce the revision allowance (and price extra ones) once agreed. */}
+            <p className="mb-3 text-xs text-muted">
+              Revisions used: {revisionsUsed} of {revisionsIncluded} included in the plan.
+            </p>
             <ProofPanel orderId={order.id} proofs={order.proofs.map((p: any) => ({
               version: p.version, status: p.status, isCurrent: p.isCurrent,
               events: p.events.map((e: any) => ({ type: e.type, comment: e.comment, createdAt: e.createdAt.toISOString() })),

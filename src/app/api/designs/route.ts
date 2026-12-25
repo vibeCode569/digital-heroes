@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ok, fail, handler } from '@/lib/api';
 import { requireUser } from '@/server/auth/guard';
 import { db } from '@/lib/db';
+import { benefitsFor, canSaveAnotherDesign } from '@/server/tiers/benefits';
 import { validateDesign } from '@/server/production/printArea';
 import type { TemplateSpec, DesignDoc } from '@/server/production/spec';
 
@@ -37,6 +38,20 @@ export const POST = handler(async (req: Request) => {
   const result = validateDesign(body.doc as DesignDoc, spec);
   if (!result.valid) {
     return fail(422, 'Artwork is outside the printable area.', { violations: result.violations });
+  }
+
+  // The limit covers unused drafts only, so designs tied to orders or proofs
+  // never stop anyone designing for a new one. Drafts can be deleted.
+  if (session.role !== 'ADMIN') {
+    const drafts = await db.design.count({
+      where: { userId: session.sub, orderItems: { none: {} }, proofs: { none: {} } },
+    });
+    if (!canSaveAnotherDesign(drafts, session.tier)) {
+      const limit = benefitsFor(session.tier).maxSavedDesigns;
+      return fail(403, `You have reached your limit of ${limit} saved designs. Delete one from your dashboard${
+        session.tier === 'PUBLIC' ? ' or upgrade your plan' : ''
+      }.`);
+    }
   }
 
   const design = await db.design.create({

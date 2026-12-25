@@ -15,13 +15,13 @@ async function main() {
   const custPass = await bcrypt.hash('customer-password-123', 10);
   await db.user.upsert({
     where: { email: 'admin@digitalheroes.test' },
-    update: {},
-    create: { email: 'admin@digitalheroes.test', passwordHash: adminPass, role: 'ADMIN', name: 'Admin User' },
+    update: { emailVerified: true },
+    create: { emailVerified: true, email: 'admin@digitalheroes.test', passwordHash: adminPass, role: 'ADMIN', name: 'Admin User' },
   });
   await db.user.upsert({
     where: { email: 'customer@digitalheroes.test' },
-    update: {},
-    create: { email: 'customer@digitalheroes.test', passwordHash: custPass, role: 'CUSTOMER', name: 'Sam Customer', company: 'Trailhead Events' },
+    update: { emailVerified: true },
+    create: { emailVerified: true, email: 'customer@digitalheroes.test', passwordHash: custPass, role: 'CUSTOMER', name: 'Sam Customer', company: 'Trailhead Events' },
   });
 
   // ---- Divisions (the six, PRD §04) ----

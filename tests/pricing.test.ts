@@ -159,4 +159,20 @@ describe('pricing engine', () => {
     if (r.ok) return;
     expect(r.code).toBe('UNKNOWN_VALUE');
   });
+
+  it('applies the subscriber discount after volume discount and before VAT', () => {
+    const input = { product, selection: { size: 's-small', material: 'm-paper' }, quantity: 100, vatRate: 0.2 };
+    const pub = computePrice(input);
+    const sub = computePrice({ ...input, tierDiscountPercent: 0.05 });
+    if (!pub.ok || !sub.ok) throw new Error('expected ok');
+    // net after 10% volume discount: 7000 + 500 - 700 = 6800; 5% of that = 340
+    expect(sub.tierDiscount).toBe(340);
+    expect(sub.discount).toBe(1040);
+    expect(sub.netExVat).toBe(6460);
+    expect(sub.vat).toBe(1292);
+    expect(sub.total).toBe(7752);
+    expect(pub.tierDiscount).toBe(0);
+    expect(pub.total).toBe(8160);
+    expect(sub.breakdown.map((b) => b.label)).toContain('Subscriber discount (5%)');
+  });
 });

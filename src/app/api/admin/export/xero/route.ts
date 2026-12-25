@@ -29,7 +29,7 @@ export const GET = handler(async () => {
           description: it.product.name,
           quantity: it.quantity,
           unitPrice: it.unitPrice,
-          lineTotal: it.lineTotal,
+          grossExVat: it.grossExVat,
         })),
       },
       number,

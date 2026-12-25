@@ -1,11 +1,14 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Script from 'next/script';
 import { api, money } from '@/lib/client';
+import { RAZORPAY_SCRIPT, type RazorpayResponse } from '@/lib/razorpayCheckout';
 
 interface CheckoutResult {
   orderId: string; humanId: string; amount: number; currency: string;
-  provider: 'stripe' | 'mock'; clientSecret: string;
+  provider: 'stripe' | 'razorpay' | 'mock'; clientSecret: string;
+  publicKey: string; email: string;
 }
 
 export default function CheckoutPage() {
@@ -15,6 +18,9 @@ export default function CheckoutPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  const [scriptReady, setScriptReady] = useState(false);
+  // Set once Razorpay reports payment, to block a second charge.
+  const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
     const raw = typeof window !== 'undefined' ? sessionStorage.getItem('dh_cart') : null;
@@ -55,6 +61,53 @@ export default function CheckoutPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function verifyRazorpay(orderId: string, response: RazorpayResponse) {
+    try {
+      await api('/api/razorpay/verify', {
+        method: 'POST',
+        body: JSON.stringify({ orderId, ...response }),
+      });
+      sessionStorage.removeItem('dh_cart');
+      setDone(orderId);
+    } catch {
+      sessionStorage.removeItem('dh_cart');
+      setError(
+        'Your payment was submitted but we could not confirm it yet. Please do not pay again; check the order status on your dashboard.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function payWithRazorpay() {
+    if (!checkout || !window.Razorpay) return;
+    setBusy(true); setError(null);
+    const rzp = new window.Razorpay({
+      key: checkout.publicKey,
+      order_id: checkout.clientSecret,
+      amount: checkout.amount,
+      currency: checkout.currency,
+      name: 'Digital Heroes',
+      description: `Order ${checkout.humanId}`,
+      prefill: { email: checkout.email },
+      handler: (response: RazorpayResponse) => {
+        setSubmitted(true);
+        setError(null);
+        void verifyRazorpay(checkout.orderId, response);
+      },
+      modal: {
+        ondismiss: () => {
+          setBusy(false);
+          setError((prev) => prev ?? 'Payment window closed. You have not been charged; you can try again.');
+        },
+      },
+    });
+    rzp.on('payment.failed', (r) => {
+      setError(`Payment failed: ${r.error?.description ?? 'please try another method.'}`);
+    });
+    rzp.open();
   }
 
   if (done) {
@@ -99,7 +152,7 @@ export default function CheckoutPage() {
 
           {checkout.provider === 'mock' ? (
             <div className="mt-5">
-              <p className="label mb-2">Test payment (no Stripe key configured)</p>
+              <p className="label mb-2">Test payment (mock gateway)</p>
               <div className="grid grid-cols-3 gap-2">
                 <button onClick={() => pay('success')} disabled={busy} className="btn-accent">Pay ✓</button>
                 <button onClick={() => pay('fail')} disabled={busy} className="btn-ghost">Fail</button>
@@ -108,6 +161,24 @@ export default function CheckoutPage() {
               <p className="mt-3 text-xs text-muted">
                 With a Stripe test key configured, this panel is replaced by Stripe Elements and status is confirmed by webhook.
               </p>
+            </div>
+          ) : checkout.provider === 'razorpay' ? (
+            <div className="mt-5">
+              <Script
+                src={RAZORPAY_SCRIPT}
+                strategy="lazyOnload"
+                onReady={() => setScriptReady(true)}
+                onError={() => setError('Could not load Razorpay. Check your connection and reload the page.')}
+              />
+              {submitted ? (
+                <button onClick={() => router.push(`/dashboard/orders/${checkout.orderId}`)} className="btn-ghost w-full">
+                  {busy ? 'Confirming payment…' : 'View order'}
+                </button>
+              ) : (
+                <button onClick={payWithRazorpay} disabled={busy || !scriptReady} className="btn-accent w-full">
+                  {scriptReady ? 'Pay with Razorpay' : 'Loading payment…'}
+                </button>
+              )}
             </div>
           ) : (
             <div className="mt-5 text-sm text-muted">

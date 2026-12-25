@@ -1,6 +1,7 @@
 import { ok, handler } from '@/lib/api';
 import { requireAdmin } from '@/server/auth/guard';
 import { db } from '@/lib/db';
+import { effectiveTier } from '@/server/tiers/benefits';
 import type { Prisma } from '@prisma/client';
 
 // List users for admin user management (PRD §C, §11 "Manage users").
@@ -26,8 +27,15 @@ export const GET = handler(async (req: Request) => {
     // passwordHash is deliberately never selected.
     select: {
       id: true, email: true, name: true, company: true, role: true, active: true, createdAt: true,
+      tier: true, subscription: { select: { currentPeriodEnd: true } },
       _count: { select: { orders: true } },
     },
   });
-  return ok(users.map(({ _count, ...u }) => ({ ...u, orderCount: _count.orders })));
+  return ok(
+    users.map(({ _count, subscription, tier, ...u }) => ({
+      ...u,
+      tier: effectiveTier({ tier, subscription }),
+      orderCount: _count.orders,
+    })),
+  );
 });

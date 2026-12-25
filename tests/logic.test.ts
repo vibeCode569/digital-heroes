@@ -1,7 +1,20 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { canTransition } from '@/server/orders/stateMachine';
-import { toXeroInvoice } from '@/server/accounting/xero';
+import type { XeroInvoice } from '@/server/accounting/xero';
+import { priceCart, createOrder } from '@/server/orders/service';
+import { loadPricingProduct } from '@/server/pricing/resolve';
+import type { PricingProduct } from '@/server/pricing/types';
+import { GET as exportXero } from '@/app/api/admin/export/xero/route';
 import { validateUpload } from '@/server/uploads/validate';
+
+const { orderCreate, orderFindMany } = vi.hoisted(() => ({ orderCreate: vi.fn(), orderFindMany: vi.fn() }));
+vi.mock('@/lib/db', () => {
+  const order = { count: async () => 0, create: orderCreate, findMany: orderFindMany };
+  orderCreate.mockResolvedValue({ id: 'order-1' });
+  return { db: { order, $transaction: async (run: (tx: unknown) => unknown) => run({ order }) } };
+});
+vi.mock('@/server/pricing/resolve', () => ({ loadPricingProduct: vi.fn(), vatRate: () => 0.2 }));
+vi.mock('@/server/auth/guard', () => ({ requireAdmin: vi.fn() }));
 
 describe('order state machine', () => {
   it('allows the documented pipeline path', () => {
@@ -25,28 +38,74 @@ describe('order state machine', () => {
   });
 });
 
-describe('xero mapping', () => {
-  it('maps an order to a balanced Xero invoice', () => {
-    const inv = toXeroInvoice(
+// The export is tested through the real path: priceCart -> createOrder -> admin
+// export route. Only the database, product loading and auth are faked.
+describe('xero export reconciliation', () => {
+  const product = (id: string, setupFee: number, volumeTiers: PricingProduct['volumeTiers'] = []): PricingProduct => ({
+    id,
+    name: id,
+    basePrice: 37, // odd pence so discount and VAT rounding are exercised
+    areaPricePerCm2: 0,
+    setupFee,
+    minQuantity: 1,
+    maxQuantity: 100000,
+    options: [],
+    volumeTiers,
+  });
+  const catalogue = [
+    product('plain', 0),
+    product('volume', 1500, [{ minQty: 100, percentOff: 0.15 }]),
+    product('setup', 999),
+  ];
+  const cartLine = (productId: string, quantity = 333) => ({ productId, quantity, selection: {} });
+  const pence = (major: number) => Math.round(major * 100);
+
+  async function exportOrder(lines: ReturnType<typeof cartLine>[], tierDiscount: number) {
+    vi.mocked(loadPricingProduct).mockImplementation(async (id) => catalogue.find((p) => p.id === id) ?? null);
+    const cart = await priceCart(lines, tierDiscount);
+    await createOrder('user-1', cart);
+    const data = orderCreate.mock.calls.at(-1)![0].data;
+    orderFindMany.mockResolvedValue([
       {
-        humanId: 'DH-2026-000001',
-        currency: 'GBP',
-        subtotal: 10000, // £100 ex-VAT
-        discount: 1000, // £10
-        vat: 1800, // 20% of £90
-        total: 10800, // £108
+        ...data,
         createdAt: new Date('2026-03-15T00:00:00Z'),
-        customerName: 'Acme',
-        customerEmail: 'a@acme.test',
-        lines: [{ description: 'Stickers', quantity: 100, unitPrice: 100, lineTotal: 10000 }],
+        user: { name: 'Acme', email: 'a@acme.test' },
+        items: data.items.create.map((it: { productId: string }) => ({ ...it, product: { name: it.productId } })),
+        invoice: null,
       },
-      'INV-DH-2026-000001',
-    );
-    expect(inv.SubTotal).toBe(90); // 100 - 10
-    expect(inv.TotalTax).toBe(18);
-    expect(inv.Total).toBe(108);
-    // discount appears as a negative line
-    expect(inv.LineItems.some((l) => l.LineAmount < 0)).toBe(true);
+    ]);
+    const res = await exportXero();
+    const body = await res.json();
+    return { cart, inv: (body.data ?? body).Invoices[0] as XeroInvoice };
+  }
+
+  it.each([
+    { name: 'no discount, no setup fee', lines: [cartLine('plain')], tier: 0, discounted: false, setupFee: 0 },
+    { name: 'volume discount + setup fee', lines: [cartLine('volume')], tier: 0, discounted: true, setupFee: 1500 },
+    { name: 'subscriber discount + setup fee', lines: [cartLine('setup')], tier: 0.1, discounted: true, setupFee: 999 },
+    {
+      name: 'multi-line cart with both discounts and two setup fees',
+      lines: [cartLine('plain', 7), cartLine('volume'), cartLine('setup', 51)],
+      tier: 0.1,
+      discounted: true,
+      setupFee: 2499,
+    },
+  ])('reconciles: $name', async ({ lines, tier, discounted, setupFee }) => {
+    const { cart, inv } = await exportOrder(lines, tier);
+    expect(cart.discount > 0).toBe(discounted);
+
+    const lineSum = inv.LineItems.reduce((sum, l) => sum + pence(l.LineAmount), 0);
+    expect(lineSum).toBe(cart.subtotal - cart.discount);
+    expect(pence(inv.SubTotal)).toBe(cart.subtotal - cart.discount);
+    expect(pence(inv.TotalTax)).toBe(cart.vat);
+    expect(pence(inv.Total)).toBe(cart.total);
+    expect(pence(inv.Total)).toBe(pence(inv.SubTotal) + pence(inv.TotalTax));
+
+    for (const l of inv.LineItems) expect(l.Quantity * pence(l.UnitAmount)).toBe(pence(l.LineAmount));
+    const amounts = (description: string) =>
+      inv.LineItems.filter((l) => l.Description === description).map((l) => pence(l.LineAmount));
+    expect(amounts('Discount')).toEqual(discounted ? [-cart.discount] : []);
+    expect(amounts('Setup fee')).toEqual(setupFee ? [setupFee] : []);
   });
 });
 

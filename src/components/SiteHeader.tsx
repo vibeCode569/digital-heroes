@@ -16,6 +16,7 @@ export async function SiteHeader() {
           <Link href="/#divisions" className="hover:text-accent">Products</Link>
           <Link href="/gallery" className="hover:text-accent">Gallery</Link>
           <Link href="/calculator" className="hover:text-accent">Instant price</Link>
+          <Link href="/pricing" className="hover:text-accent">Plans</Link>
         </nav>
         <div className="flex items-center gap-2">
           {!session && (
@@ -41,6 +42,7 @@ export async function SiteHeader() {
         <Link href="/#divisions" className="hover:text-accent">Products</Link>
         <Link href="/gallery" className="hover:text-accent">Gallery</Link>
         <Link href="/calculator" className="hover:text-accent">Instant price</Link>
+        <Link href="/pricing" className="hover:text-accent">Plans</Link>
       </nav>
     </header>
   );

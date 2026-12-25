@@ -14,6 +14,7 @@ interface AdminOrder {
   payment: { status: string } | null;
   proofs: { version: number; status: string }[];
   productionJob: { status: string } | null;
+  priority: boolean;
 }
 interface PrintFileInfo {
   id: string; label: string; format: string; rowKey: string | null;
@@ -139,7 +140,7 @@ export function AdminConsole() {
               return (
                 <Fragment key={o.id}>
                 <tr className="border-b border-line/60">
-                  <td className="py-3 font-medium">{o.humanId}</td>
+                  <td className="py-3 font-medium">{o.humanId}{o.priority && <span className="pill ml-2 border-accent text-accent">priority</span>}</td>
                   <td className="text-muted">{o.user.name ?? o.user.email}</td>
                   <td className="text-muted">{o.items.map((i) => `${i.quantity}× ${i.product.name}`).join(', ')}</td>
                   <td><span className="pill border-line">{o.status}</span></td>

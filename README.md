@@ -39,7 +39,8 @@ quote to completed, and generate print-ready PDF/PNG files on the server.
 ## Features
 
 ### Customer panel
-- **Sign up / log in** with email and password (JWT in an HTTP-only cookie).
+- **Sign up / log in** with email and password (JWT in an HTTP-only cookie), with
+  email verification and password reset over SMTP.
 - **Product configurator** with live pricing: size, material and other options,
   quantity, volume discounts and VAT. Prices are computed on the server only.
 - **Designer** for text artwork, constrained to each template's print area. The
@@ -48,8 +49,10 @@ quote to completed, and generate print-ready PDF/PNG files on the server.
   `.ai` files are flagged for a manual check.
 - **Proofs** with versioning. A customer can approve or request changes, and
   approving a superseded version is refused.
-- **Checkout** with Stripe (test mode) or a built-in mock gateway, so everything
-  works without keys.
+- **Checkout** with Razorpay, Stripe (test mode) or a built-in mock gateway, so
+  everything works without keys.
+- **Plans** (`/pricing`): everyone orders per order; an optional subscription adds
+  a discount and other extras (demo values).
 - **Dashboard** with order history, order detail with proof panel, and one-click
   **reorder**.
 
@@ -82,7 +85,7 @@ quote to completed, and generate print-ready PDF/PNG files on the server.
 | Database | PostgreSQL via Prisma (works with Supabase; only `DATABASE_URL` changes) |
 | Auth | `jose` JWT, `bcryptjs`, role guards in `src/server/auth/guard.ts` |
 | Print engine | `pdf-lib` (PDF), `sharp` (PNG), CSV merge with placeholder fitting |
-| Payments | Stripe, with a mock gateway fallback |
+| Payments | Razorpay or Stripe, with a mock gateway fallback |
 | Storage | Local disk (dev) or S3-compatible (AWS S3 / Supabase Storage) |
 | Validation | Zod on every API input |
 | Tests | Vitest |
@@ -128,8 +131,10 @@ Copy `.env.example` to `.env`. **Never commit `.env`.**
 | `STORAGE_LOCAL_DIR` | no | Folder for the local driver, default `storage` |
 | `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | with `s3` | Bucket and credentials (keep the bucket private) |
 | `S3_ENDPOINT`, `S3_REGION` | with `s3` | Endpoint for Supabase/R2/MinIO; region |
+| `PAYMENT_PROVIDER` | no | `auto` (default), `razorpay`, `stripe` or `mock` |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | no | Non-INR orders need Razorpay International Payments |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | no | Leave blank to use the mock gateway |
-| `SMTP_*`, `MAIL_FROM` | no | Email notifications; blank means no email is sent |
+| `SMTP_*`, `MAIL_FROM` | yes in prod | Verification, password reset and notification email; blank `SMTP_HOST` means no email is sent and verification is not enforced |
 | `VAT_RATE` | no | Default `0.20` (a demo value, confirm with the business) |
 | `WORKER_SHARED_SECRET` | no | Only for the optional standalone worker |
 
@@ -178,7 +183,7 @@ src/
     orders/              order service and status state machine
     proofs/              proof versions and approval gate
     production/          print-area checks, fitting, CSV, rendering, file naming
-    payments/            Stripe + mock gateway
+    payments/            Razorpay, Stripe + mock gateway
     storage/             local and S3 drivers
     accounting/          Xero export mapping
 tests/                   Vitest unit tests
@@ -223,11 +228,12 @@ by `/api/files/<key>`, which allows admins only.
 
 | Area | Endpoints |
 |---|---|
-| Auth | `POST /api/auth/register`, `login`, `logout`; `GET /api/auth/me` |
+| Auth | `POST /api/auth/register`, `login`, `logout`, `verify`, `resend-verification`, `forgot-password`, `reset-password`; `GET /api/auth/me` |
 | Catalogue | `GET /api/products`, `/api/products/[slug]`, `/api/divisions` |
 | Pricing | `POST /api/pricing/quote` |
 | Designs & uploads | `POST /api/designs`, `POST /api/uploads` |
-| Checkout | `POST /api/checkout`, `/api/checkout/confirm`, `/api/stripe/webhook` |
+| Checkout | `POST /api/checkout`, `/api/checkout/confirm`, `/api/stripe/webhook`, `/api/razorpay/verify`, `/api/razorpay/webhook` |
+| Plans | `POST /api/subscription/subscribe`, `verify`, `cancel`; `DELETE /api/designs/[id]` |
 | Orders | `GET /api/orders`, `/api/orders/[id]`, `POST /api/reorder` |
 | Proofs | `POST /api/orders/[id]/proofs`, `.../[version]/approve`, `.../[version]/request-changes` |
 | Files | `GET /api/files/[...key]` (authorized) |
@@ -256,7 +262,7 @@ by `/api/files/<key>`, which allows admins only.
 ## Testing
 
 ```bash
-npm test            # 36 unit tests: pricing, print area, fitting, CSV, naming,
+npm test            # unit tests: pricing, print area, fitting, CSV, naming,
                     # state machine, upload validation, Xero mapping
 npm run typecheck
 npm run lint
@@ -282,7 +288,9 @@ an optional **Railway** worker.
    **Set `STORAGE_DRIVER=s3`**: Vercel's filesystem is not persistent, so the
    local driver would lose generated files.
 4. For real payments, add the Stripe keys and a webhook pointing at
-   `https://<your-app>/api/stripe/webhook`.
+   `https://<your-app>/api/stripe/webhook`. For Razorpay, add the keys and a
+   webhook pointing at `https://<your-app>/api/razorpay/webhook` with the events
+   `payment.captured`, `order.paid` and `payment.failed`.
 5. Put the live URL in the table at the top of this file.
 
 Full steps are in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).

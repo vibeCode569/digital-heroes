@@ -5,6 +5,7 @@
 
 import { SignJWT, jwtVerify } from 'jose';
 import { cookies } from 'next/headers';
+import type { CustomerTier } from '@/server/tiers/benefits';
 
 export type SessionRole = 'CUSTOMER' | 'ADMIN';
 
@@ -12,6 +13,8 @@ export interface SessionClaims {
   sub: string; // user id
   email: string;
   role: SessionRole;
+  // A snapshot from sign-in. Anything that matters re-reads it from the database.
+  tier: CustomerTier;
 }
 
 const COOKIE = 'dh_session';
@@ -26,7 +29,7 @@ function secret(): Uint8Array {
 }
 
 export async function signSession(claims: SessionClaims): Promise<string> {
-  return new SignJWT({ email: claims.email, role: claims.role })
+  return new SignJWT({ email: claims.email, role: claims.role, tier: claims.tier })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(claims.sub)
     .setIssuedAt()
@@ -41,7 +44,12 @@ export async function verifySession(token: string): Promise<SessionClaims | null
       issuer: process.env.JWT_ISSUER ?? 'digital-heroes',
     });
     if (!payload.sub || !payload.email || !payload.role) return null;
-    return { sub: payload.sub, email: String(payload.email), role: payload.role as SessionRole };
+    return {
+      sub: payload.sub,
+      email: String(payload.email),
+      role: payload.role as SessionRole,
+      tier: payload.tier === 'SUBSCRIBED' ? 'SUBSCRIBED' : 'PUBLIC',
+    };
   } catch {
     return null;
   }

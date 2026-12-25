@@ -45,6 +45,7 @@ export interface PricingInput {
   selection: PricingSelection;
   quantity: number;
   vatRate: number; // e.g. 0.20
+  tierDiscountPercent?: number; // 0..1, from the customer's tier (server-side only)
 }
 
 export interface PricingLineExplain {
@@ -59,8 +60,9 @@ export interface PricingResult {
   quantity: number;
   unitPrice: number; // pence, ex-VAT, after per-unit surcharges/multipliers
   subtotal: number; // pence, ex-VAT, before discount, incl setup fee
-  discount: number; // pence (positive number representing amount removed)
-  discountPercent: number; // 0..1
+  discount: number; // pence removed: volume + tier discounts
+  discountPercent: number; // 0..1, the volume tier only
+  tierDiscount: number; // pence, the part of `discount` from the customer's tier
   netExVat: number; // subtotal - discount
   vat: number; // pence
   total: number; // pence, inc-VAT

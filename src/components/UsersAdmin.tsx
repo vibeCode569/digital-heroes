@@ -5,7 +5,7 @@ import { api } from '@/lib/client';
 
 interface AdminUser {
   id: string; email: string; name: string | null; company: string | null;
-  role: 'CUSTOMER' | 'ADMIN'; active: boolean; createdAt: string; orderCount: number;
+  role: 'CUSTOMER' | 'ADMIN'; tier: 'PUBLIC' | 'SUBSCRIBED'; active: boolean; createdAt: string; orderCount: number;
 }
 
 // Admin user management (PRD §11): list/search, change role, (de)activate.
@@ -30,7 +30,7 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
     return () => clearTimeout(t);
   }, [load]);
 
-  async function patch(id: string, change: { role?: string; active?: boolean }) {
+  async function patch(id: string, change: { role?: string; active?: boolean; tier?: string }) {
     setBusy(id); setError(null);
     try {
       await api(`/api/admin/users/${id}`, { method: 'PATCH', body: JSON.stringify(change) });
@@ -63,11 +63,11 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
         <table className="w-full min-w-[720px] text-sm">
           <thead>
             <tr className="label border-b border-line text-left">
-              <th className="py-2">User</th><th>Company</th><th>Role</th><th>Orders</th><th>Joined</th><th>Status</th><th></th>
+              <th className="py-2">User</th><th>Company</th><th>Role</th><th>Plan</th><th>Orders</th><th>Joined</th><th>Status</th><th></th>
             </tr>
           </thead>
           <tbody>
-            {users === null && !error && <tr><td colSpan={7} className="py-8 text-center text-muted">Loading…</td></tr>}
+            {users === null && !error && <tr><td colSpan={8} className="py-8 text-center text-muted">Loading…</td></tr>}
             {users?.map((u) => {
               const self = u.id === currentUserId;
               return (
@@ -83,6 +83,12 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
                       <option value="ADMIN">Admin</option>
                     </select>
                   </td>
+                  <td>
+                    <select value={u.tier} disabled={busy === u.id} onChange={(e) => patch(u.id, { tier: e.target.value })} className="field py-1 text-xs" aria-label={`Plan for ${u.email}`}>
+                      <option value="PUBLIC">Public</option>
+                      <option value="SUBSCRIBED">Subscribed</option>
+                    </select>
+                  </td>
                   <td className="text-muted">{u.orderCount}</td>
                   <td className="text-muted">{new Date(u.createdAt).toLocaleDateString('en-GB')}</td>
                   <td><span className={`pill ${u.active ? 'border-line text-pine' : 'border-red-300 text-red-700'}`}>{u.active ? 'Active' : 'Deactivated'}</span></td>
@@ -94,7 +100,7 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
                 </tr>
               );
             })}
-            {users?.length === 0 && <tr><td colSpan={7} className="py-8 text-center text-muted">No users match.</td></tr>}
+            {users?.length === 0 && <tr><td colSpan={8} className="py-8 text-center text-muted">No users match.</td></tr>}
           </tbody>
         </table>
       </div>

@@ -3,6 +3,8 @@ import { db } from '@/lib/db';
 import { ok, fail, handler } from '@/lib/api';
 import { hashPassword } from '@/server/auth/password';
 import { signSession, setSessionCookie } from '@/server/auth/jwt';
+import { sendVerificationEmail } from '@/server/auth/emails';
+import { allowEmail } from '@/server/auth/rateLimit';
 
 const schema = z.object({
   email: z.string().email(),
@@ -28,7 +30,12 @@ export const POST = handler(async (req: Request) => {
     },
   });
 
-  const token = await signSession({ sub: user.id, email: user.email, role: 'CUSTOMER' });
+  const token = await signSession({ sub: user.id, email: user.email, role: 'CUSTOMER', tier: 'PUBLIC' });
   await setSessionCookie(token);
-  return ok({ id: user.id, email: user.email, role: user.role, name: user.name }, 201);
+
+  // The account exists either way; a failed or throttled email can be resent.
+  const emailSent =
+    allowEmail('register', req, user.email) && (await sendVerificationEmail(user.id, user.email));
+
+  return ok({ id: user.id, email: user.email, role: user.role, name: user.name, emailSent }, 201);
 });
