@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ok, fail, handler } from '@/lib/api';
 import { db } from '@/lib/db';
-import { requireUser } from '@/server/auth/guard';
+import { requireVerifiedUser } from '@/server/auth/guard';
 import { setSessionCookie, signSession } from '@/server/auth/jwt';
 import { verifyRazorpaySignature } from '@/server/payments/razorpay';
 import { activatePaidSubscription, currentTier } from '@/server/tiers/service';
@@ -13,7 +13,7 @@ const schema = z.object({
 });
 
 export const POST = handler(async (req: Request) => {
-  const session = await requireUser();
+  const session = await requireVerifiedUser();
   const body = schema.parse(await req.json());
   const secret = process.env.RAZORPAY_KEY_SECRET;
   if (!secret) return fail(503, 'Razorpay is not configured on this server.');

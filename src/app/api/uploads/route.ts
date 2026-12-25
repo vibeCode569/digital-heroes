@@ -1,5 +1,5 @@
 import { ok, fail, handler } from '@/lib/api';
-import { requireUser } from '@/server/auth/guard';
+import { requireVerifiedUser } from '@/server/auth/guard';
 import { db } from '@/lib/db';
 import { storage } from '@/server/storage';
 import { validateUpload } from '@/server/uploads/validate';
@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 // Artwork / logo upload (PRD §06). Multipart. Validates by magic bytes, stores
 // securely, records the asset. .ai is accepted but flagged for manual check.
 export const POST = handler(async (req: Request) => {
-  const session = await requireUser();
+  const session = await requireVerifiedUser();
   const form = await req.formData();
   const file = form.get('file');
   const kind = (form.get('kind') as string) || 'upload';

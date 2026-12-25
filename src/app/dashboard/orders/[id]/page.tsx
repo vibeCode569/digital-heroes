@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { getSession } from '@/server/auth/jwt';
+import { redirectIfUnverified } from '@/server/auth/pageGate';
 import { db } from '@/lib/db';
 import { money } from '@/lib/format';
 import { ProofPanel } from '@/components/ProofPanel';
@@ -12,6 +13,7 @@ export const dynamic = 'force-dynamic';
 export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
   if (!session) redirect('/login');
+  await redirectIfUnverified(session);
   const { id } = await params;
 
   const order = await db.order.findUnique({

@@ -4,6 +4,7 @@ import { effectiveTier } from '@/server/tiers/benefits';
 import { ok, fail, handler } from '@/lib/api';
 import { verifyPassword } from '@/server/auth/password';
 import { signSession, setSessionCookie } from '@/server/auth/jwt';
+import { verificationPending } from '@/server/auth/guard';
 
 const schema = z.object({ email: z.string().email(), password: z.string().min(1) });
 
@@ -22,5 +23,6 @@ export const POST = handler(async (req: Request) => {
   const role = user.role === 'ADMIN' ? 'ADMIN' : 'CUSTOMER';
   const token = await signSession({ sub: user.id, email: user.email, role, tier: effectiveTier(user) });
   await setSessionCookie(token);
-  return ok({ id: user.id, email: user.email, role, name: user.name });
+  const verificationRequired = verificationPending({ role, emailVerified: user.emailVerified });
+  return ok({ id: user.id, email: user.email, role, name: user.name, verificationRequired });
 });

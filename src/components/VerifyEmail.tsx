@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { api } from '@/lib/client';
 import { ResendVerification } from './ResendVerification';
 
@@ -8,6 +9,7 @@ export function VerifyEmail({ token }: { token: string }) {
   const [state, setState] = useState<{ status: 'busy' | 'ok' | 'error'; text: string }>(
     token ? { status: 'busy', text: 'Checking your link…' } : { status: 'error', text: 'This verification link is invalid.' },
   );
+  const router = useRouter();
   const [email, setEmail] = useState('');
   const sent = useRef(false); // React strict mode runs effects twice in dev
 
@@ -15,14 +17,16 @@ export function VerifyEmail({ token }: { token: string }) {
     if (!token || sent.current) return;
     sent.current = true;
     api<{ status: string }>('/api/auth/verify', { method: 'POST', body: JSON.stringify({ token }) })
-      .then((r) =>
-        setState({
-          status: 'ok',
-          text: r.status === 'already-verified' ? 'Your email is already verified.' : 'Your email is verified.',
-        }),
-      )
+      .then((r) => {
+        const already = r.status === 'already-verified';
+        setState({ status: 'ok', text: already ? 'Your email is already verified.' : 'Your email is verified.' });
+        if (!already) {
+          router.push('/dashboard');
+          router.refresh();
+        }
+      })
       .catch((e) => setState({ status: 'error', text: e instanceof Error ? e.message : 'Verification failed.' }));
-  }, [token]);
+  }, [token, router]);
 
   return (
     <div className="card mx-auto mt-16 max-w-sm p-6">

@@ -1,6 +1,6 @@
 import { ok, fail, handler } from '@/lib/api';
 import { db } from '@/lib/db';
-import { requireUser } from '@/server/auth/guard';
+import { requireVerifiedUser } from '@/server/auth/guard';
 import { setSessionCookie, signSession } from '@/server/auth/jwt';
 import { gateway } from '@/server/payments/gateway';
 import { SUBSCRIPTION_PLAN } from '@/server/tiers/benefits';
@@ -12,7 +12,7 @@ const REUSE_MS = 60 * 60 * 1000;
 // One payment buys one period; nothing renews automatically. Real recurring
 // billing (Razorpay Subscriptions / Stripe Billing) is the production upgrade.
 export const POST = handler(async () => {
-  const session = await requireUser();
+  const session = await requireVerifiedUser();
   const sub = await db.subscription.findUnique({ where: { userId: session.sub } });
   const activated = async () => {
     await setSessionCookie(await signSession({ ...session, tier: 'SUBSCRIBED' }));

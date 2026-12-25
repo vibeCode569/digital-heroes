@@ -1,10 +1,10 @@
 import { ok, handler } from '@/lib/api';
-import { requireUser } from '@/server/auth/guard';
+import { requireVerifiedUser } from '@/server/auth/guard';
 import { db } from '@/lib/db';
 
 // Customer order history (PRD §09/10). Scoped to the authenticated user.
 export const GET = handler(async () => {
-  const session = await requireUser();
+  const session = await requireVerifiedUser();
   const orders = await db.order.findMany({
     where: { userId: session.sub },
     orderBy: { createdAt: 'desc' },

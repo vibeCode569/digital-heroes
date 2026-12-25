@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ok, fail, handler } from '@/lib/api';
-import { requireUser } from '@/server/auth/guard';
+import { requireVerifiedUser } from '@/server/auth/guard';
 import { db } from '@/lib/db';
 import { benefitsFor, canSaveAnotherDesign } from '@/server/tiers/benefits';
 import { validateDesign } from '@/server/production/printArea';
@@ -28,7 +28,7 @@ const schema = z.object({
 // Save an editor design (PRD §06). The server re-validates print-area
 // constraints — the client cannot bypass them.
 export const POST = handler(async (req: Request) => {
-  const session = await requireUser();
+  const session = await requireVerifiedUser();
   const body = schema.parse(await req.json());
 
   const template = await db.template.findUnique({ where: { id: body.templateId } });
@@ -69,7 +69,7 @@ export const POST = handler(async (req: Request) => {
 
 // List the current user's saved designs (PRD §09/10 saved design library).
 export const GET = handler(async () => {
-  const session = await requireUser();
+  const session = await requireVerifiedUser();
   const designs = await db.design.findMany({
     where: { userId: session.sub },
     orderBy: { updatedAt: 'desc' },

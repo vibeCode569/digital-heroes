@@ -4,8 +4,7 @@ import { getSession } from '@/server/auth/jwt';
 import { db } from '@/lib/db';
 import { money } from '@/lib/format';
 import { ReorderButton } from '@/components/ReorderButton';
-import { ResendVerification } from '@/components/ResendVerification';
-import { mailConfigured } from '@/server/notify';
+import { redirectIfUnverified } from '@/server/auth/pageGate';
 import { SubscribeButton } from '@/components/SubscribeButton';
 import { CancelSubscriptionButton } from '@/components/CancelSubscriptionButton';
 import { DeleteDesignButton } from '@/components/DeleteDesignButton';
@@ -28,11 +27,12 @@ export default async function DashboardPage() {
   const session = await getSession();
   if (!session) redirect('/login');
   if (session.role === 'ADMIN') redirect('/admin');
+  await redirectIfUnverified(session);
 
   const [account, orders, designs] = await Promise.all([
     db.user.findUnique({
       where: { id: session.sub },
-      select: { emailVerified: true, tier: true, subscription: true },
+      select: { tier: true, subscription: true },
     }),
     db.order.findMany({
       where: { userId: session.sub },
@@ -88,12 +88,6 @@ export default async function DashboardPage() {
         {tier === 'SUBSCRIBED' && subscription?.status === 'active' && <CancelSubscriptionButton />}
       </div>
 
-      {mailConfigured() && account && !account.emailVerified && (
-        <div className="mt-4 rounded-lg bg-amber-50 p-4 text-sm text-amber-800">
-          <p className="mb-2">Your email is unverified. Verify it to place orders.</p>
-          <ResendVerification />
-        </div>
-      )}
 
       {/* Orders / history + status */}
       <section className="mt-8">

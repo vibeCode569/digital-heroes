@@ -18,8 +18,8 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
     try {
       const path = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
       const body = mode === 'login' ? { email, password } : { email, password, name };
-      const user = await api<{ role: string }>(path, { method: 'POST', body: JSON.stringify(body) });
-      router.push(user.role === 'ADMIN' ? '/admin' : '/dashboard');
+      const user = await api<{ role: string; verificationRequired: boolean }>(path, { method: 'POST', body: JSON.stringify(body) });
+      router.push(user.verificationRequired ? '/verify-pending' : user.role === 'ADMIN' ? '/admin' : '/dashboard');
       router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong.');

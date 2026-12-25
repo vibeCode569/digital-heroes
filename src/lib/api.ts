@@ -19,7 +19,7 @@ export function handler<A extends unknown[]>(
     try {
       return await fn(...args);
     } catch (e) {
-      if (e instanceof AuthError) return fail(e.status, e.message);
+      if (e instanceof AuthError) return fail(e.status, e.message, e.code ? { code: e.code } : undefined);
       if (e instanceof ZodError) {
         return fail(400, 'Validation failed', { issues: e.flatten() });
       }

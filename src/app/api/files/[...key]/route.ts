@@ -1,5 +1,5 @@
 import { handler, fail } from '@/lib/api';
-import { requireUser } from '@/server/auth/guard';
+import { requireVerifiedUser } from '@/server/auth/guard';
 import { db } from '@/lib/db';
 import { storage } from '@/server/storage';
 
@@ -7,7 +7,7 @@ import { storage } from '@/server/storage';
 // Production print files are admin-only. A customer may only fetch assets that
 // belong to their own order (proof previews, invoices) — never production files.
 export const GET = handler(async (_req: Request, ctx: { params: Promise<{ key: string[] }> }) => {
-  const session = await requireUser();
+  const session = await requireVerifiedUser();
   const { key: parts } = await ctx.params;
   const key = parts.join('/');
 
